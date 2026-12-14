@@ -551,3 +551,98 @@ def to_route2_bus_params(
         },
         "diff_vs_bus_physics_v2": diff_vs_bus,
     }
+
+
+def resolve_hardware_capabilities(
+    spec_defaults: Mapping[str, Any],
+    measured_profile: Optional[HardwareProbeProfile] = None,
+    *,
+    default_grade: str = "D",
+    default_source: str = "spec_or_knowledge_default",
+) -> Dict[str, Any]:
+    """Resolve hardware parameters using two-tier precedence:
+    1. Material/knowledge defaults (`spec_defaults`, Grade D/S) when no silicon measurement exists.
+    2. Field-level override with Grade M measured values from `measured_profile` whenever available.
+
+    Any field not measured (or marked `unsupported_in_sdk`) transparently falls back to
+    `spec_defaults` with explicit provenance so planning is never blocked yet never confuses
+    defaults with measured silicon facts.
+    """
+    measured_map: Dict[str, Tuple[Any, str]] = {}
+    if measured_profile is not None:
+        t1 = to_track1_onchip_bounds(measured_profile)
+        r2 = to_route2_bus_params(measured_profile)
+
+        scalar_measured = {
+            "dram_read_peak_tbps": (r2["read_peak_tbps"], "B1 dram read peak"),
+            "dram_mix_read_tbps": (r2["mix_read_tbps"], "B1c MIX concurrent read"),
+            "dram_write_peak_tbps": (r2["write_peak_tbps"], "B1d write peak"),
+            "dram_rw_mixed_tbps": (r2["rw_mixed_tbps"], "B1d 50:50 RW mixed"),
+            "per_cluster_read_gbps": (r2["per_cluster_read_gbps"], "B1 per-cluster slope"),
+            "l2_single_path_tbps": (r2["l2_single_path_tbps"], "B2 L2 single-path peak"),
+            "l2_aiv_cliff_mib": (r2["l2_aiv_cliff_mib"], "B2 L2 AIV cliff"),
+            "l2_aic_cliff_mib": (r2["l2_aic_cliff_mib"], "B2 L2 AIC cliff"),
+            "hot_64b_atomic_ns": (r2["hot_64b_atomic_ns"], "B4 hot 64B atomic"),
+            "atomic_independent_gbps": (t1["atomic"]["independent_gbps"], "B4 independent atomic"),
+        }
+        for k, (val, tag) in scalar_measured.items():
+            if val is not None:
+                measured_map[k] = (val, _source_tag(measured_profile, tag))
+
+        for route, info in t1["onchip_pipes"].items():
+            key = f"onchip:{route}:tbps"
+            if info.get("status") == "measured" and info.get("bw_tbps") is not None:
+                measured_map[key] = (info["bw_tbps"], info["source"])
+
+        for dtype, info in t1["cube"].items():
+            key = f"cube:{dtype.lower()}:tflops"
+            if info.get("status") == "measured" and info.get("tflops") is not None:
+                measured_map[key] = (info["tflops"], info["source"])
+
+    resolved: Dict[str, Dict[str, Any]] = {}
+    all_keys = sorted(set(spec_defaults.keys()) | set(measured_map.keys()))
+    override_count = 0
+    default_count = 0
+
+    for key in all_keys:
+        has_default = key in spec_defaults
+        default_val = spec_defaults.get(key)
+        if key in measured_map:
+            m_val, m_src = measured_map[key]
+            pct_diff = None
+            if (
+                has_default
+                and isinstance(default_val, (int, float))
+                and not isinstance(default_val, bool)
+                and isinstance(m_val, (int, float))
+                and not isinstance(m_val, bool)
+                and default_val != 0
+            ):
+                pct_diff = round((float(m_val) - float(default_val)) / float(default_val) * 100.0, 4)
+            resolved[key] = {
+                "value": m_val,
+                "source_tier": "measured_override",
+                "grade": "M",
+                "source": m_src,
+                "default_value": default_val if has_default else None,
+                "delta_vs_default_pct": pct_diff,
+            }
+            override_count += 1
+        else:
+            resolved[key] = {
+                "value": default_val,
+                "source_tier": "spec_default",
+                "grade": default_grade,
+                "source": default_source,
+                "default_value": default_val,
+                "delta_vs_default_pct": 0.0 if isinstance(default_val, (int, float)) else None,
+            }
+            default_count += 1
+
+    return {
+        "mode": "measured_override" if measured_profile is not None else "spec_default_only",
+        "measured_profile_digest": measured_profile.digest if measured_profile is not None else None,
+        "override_count": override_count,
+        "default_count": default_count,
+        "parameters": resolved,
+    }

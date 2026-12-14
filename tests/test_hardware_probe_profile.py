@@ -11,6 +11,7 @@ from mk_sim.hardware_probe_profile import (
     HARDWARE_PROFILE_SCHEMA_VERSION,
     REQUIRED_ONCHIP_ROUTES,
     load_hardware_probe_profile,
+    resolve_hardware_capabilities,
     to_route2_bus_params,
     to_track1_onchip_bounds,
     validate_hardware_probe_profile,
@@ -182,6 +183,32 @@ class TestHardwareProbeProfile(unittest.TestCase):
         self.assertEqual(bounds["onchip_pipes"]["L1->UB"]["status"], "unsupported_in_sdk")
         self.assertEqual(bounds["onchip_pipes"]["L1->UB"]["grade"], "U")
         self.assertIsNone(bounds["onchip_pipes"]["L1->UB"]["bw_tbps"])
+
+        # Two-tier resolution: unmeasured L1->UB stays on spec_default while measured fields override to Grade M
+        defaults = {
+            "onchip:L1->UB:tbps": 6.76,
+            "onchip:L0C->UB:tbps": 6.76,
+            "l2_single_path_tbps": 13.52,
+            "cube:mxfp4:tflops": 865.1,
+            "custom_interconnect_gbps": 350.0,
+        }
+        only_def = resolve_hardware_capabilities(defaults, measured_profile=None, default_grade="D")
+        self.assertEqual(only_def["mode"], "spec_default_only")
+        self.assertEqual(only_def["override_count"], 0)
+        self.assertEqual(only_def["parameters"]["l2_single_path_tbps"]["value"], 13.52)
+        self.assertEqual(only_def["parameters"]["l2_single_path_tbps"]["grade"], "D")
+
+        merged = resolve_hardware_capabilities(defaults, measured_profile=profile, default_grade="D")
+        self.assertEqual(merged["mode"], "measured_override")
+        self.assertEqual(merged["parameters"]["l2_single_path_tbps"]["source_tier"], "measured_override")
+        self.assertEqual(merged["parameters"]["l2_single_path_tbps"]["grade"], "M")
+        self.assertAlmostEqual(merged["parameters"]["l2_single_path_tbps"]["value"], 5.2808, places=3)
+        self.assertAlmostEqual(merged["parameters"]["onchip:L0C->UB:tbps"]["value"], 13.0994, places=3)
+        self.assertAlmostEqual(merged["parameters"]["cube:mxfp4:tflops"]["value"], 1650.7473, places=2)
+        self.assertEqual(merged["parameters"]["onchip:L1->UB:tbps"]["source_tier"], "spec_default")
+        self.assertEqual(merged["parameters"]["onchip:L1->UB:tbps"]["value"], 6.76)
+        self.assertEqual(merged["parameters"]["custom_interconnect_gbps"]["source_tier"], "spec_default")
+        self.assertEqual(merged["parameters"]["custom_interconnect_gbps"]["value"], 350.0)
 
 
 if __name__ == "__main__":
