@@ -1,0 +1,41 @@
+{
+  "name": "glm53_flash_10t_e56_bs4_258k",
+  "description": "GLM-5.3 Flash 10T E56 (78L: 59 KDA + 19 DSA, 3 Dense + 75 MoE), 258K hot prefix, per-card BS4, TP1/DP8/EP8, MTP0 on A5-POD-DT-8P.",
+  "model": "models/glm5.3-flash-10T.json",
+  "hardware": "hardware/A5-POD-DT-8P.json",
+  "quant": "quantization/part_w4a4.json",
+  "offload": "offload/no_offload.json",
+  "scope": "backbone",
+  "model_overrides": {
+    "n_routed_experts": 56,
+    "num_experts_per_tok": 16
+  },
+  "inf_overrides": {
+    "mBS": 4,
+    "total_bs": 32,
+    "total_npu": 8,
+    "dp": 8,
+    "attn_tp": 1,
+    "lm_head_tp": 1,
+    "moe_tp": 1,
+    "ep": 8,
+    "pp": 1,
+    "cp": 1,
+    "seq_len": 1,
+    "chunk_size": 1,
+    "cache_len": 257920,
+    "mtp": 0,
+    "mtp_adp": 1,
+    "mtp_alg": "mtp",
+    "ep_ratio": 1.08
+  },
+  "fusion_switches": {
+    "ub_act_elim_ratio": 1.0,
+    "li_page_reuse_ratio": 0.7488,
+    "li_mem_sensitivity_f": 0.5,
+    "remove_first_dispatch_skew_us": 942.0,
+    "tile_stream_overlap": 0.85,
+    "stream_tiles": 8
+  },
+  "calibration": "cal_10t_e56_bs4_va.json"
+}

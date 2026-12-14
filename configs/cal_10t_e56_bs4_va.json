@@ -1,0 +1,131 @@
+{
+  "name": "118_10t_e56_bs4_va_audited",
+  "description": "Heuristic scenario alignment for 10T E56 BS4 VA backbone on machine 118 (32 aligned steps, slowest rank P50 = 41.243 ms; production MK = 35.426 ms). WARNING: hbm_frac values are heuristic scenario assumptions, NOT measured full-chip HBM bandwidth occupancy (MTE2 active ratio != HBM BW utilization). Do NOT use as a strict physical lower bound.",
+  "source": "outputs/118-bs4-c60436/bs4-profile-alignment/va/summary.json & report.md & mindie-rank0-step22.json",
+  "measured_va_device_ms": 41.243,
+  "measured_va_service_ms": 42.429,
+  "measured_mk_device_ms": 35.426,
+  "measured_mk_service_ms": 43.026,
+  "measured_va_gap_ms": 0.219,
+  "first_dispatch_skew_us": 942.0,
+  "entries": [
+    {
+      "target_ops": ["dsv32_index_score"],
+      "measured_total_ms": 4.941,
+      "op_role": "MIX",
+      "aic_occ_frac": 1.0,
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.88,
+      "note": "19L PoolKeyIndexer P50=4.941 ms on 32 AIC + 64 AIV; hbm_frac is a heuristic scenario assumption only (PMU aic_mte2/dur=0.88 is MTE2 pipeline active duty, NOT full-chip HBM bandwidth occupancy)"
+    },
+    {
+      "target_ops": ["dsv32_index_topk"],
+      "measured_total_ms": 0.152,
+      "op_role": "AIV",
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.5,
+      "note": "19L _pack_indices_kernel + Slice = 19 * 7.98 us = 0.152 ms"
+    },
+    {
+      "target_ops": ["dsv32_index_kpool"],
+      "measured_total_ms": 0.631,
+      "op_role": "AIV",
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.6,
+      "note": "19L KeyPool P50 = 0.631 ms"
+    },
+    {
+      "target_ops": ["dsv32_FA_obs"],
+      "measured_total_ms": 1.713,
+      "op_role": "MIX",
+      "aic_occ_frac": 1.0,
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.7,
+      "note": "19L KvQuantSparseFlashAttentionVllm P50 = 1.713 ms (32 AIC + 64 AIV)"
+    },
+    {
+      "target_family": "attn_proj",
+      "measured_total_ms": 2.48,
+      "note": "19L DSA projections + quant/rope residual (sparse_attention_active 10.798 - LI/KeyPool/SFA/mHC)"
+    },
+    {
+      "target_family": "kda_vec",
+      "measured_total_ms": 2.35,
+      "op_role": "AIV",
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.75,
+      "note": "59L KDA recurrent (1.305 ms) + state writeback (0.390 ms) + conv/gate/norm (~0.655 ms)"
+    },
+    {
+      "target_family": "kda_proj",
+      "measured_total_ms": 5.35,
+      "op_role": "AIC",
+      "aic_occ_frac": 1.0,
+      "hbm_frac": 0.9,
+      "note": "59L KDA QKV/O/aux MXFP8 projections (kda_attention_active 10.044 - kda_vec 2.35 - kda_mhc ~2.34)"
+    },
+    {
+      "target_family": "mhc_norm",
+      "measured_total_ms": 6.20,
+      "op_role": "AIV",
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.6,
+      "note": "156x HcPre (~1.85 ms) + 156x HcPost + RmsNorm + DynamicMxQuant glue across 78 layers"
+    },
+    {
+      "target_family": "dense_ffn",
+      "measured_total_ms": 0.31,
+      "op_role": "AIC",
+      "aic_occ_frac": 1.0,
+      "hbm_frac": 0.9,
+      "note": "3L dense FFN active compute (0.380 ms minus dense mHC)"
+    },
+    {
+      "target_ops": ["moe_up"],
+      "measured_total_ms": 4.844,
+      "op_role": "AIC",
+      "aic_occ_frac": 1.0,
+      "aiv_occ_frac": 0.25,
+      "hbm_frac": 0.9,
+      "note": "75L VA GroupedMatmulSwigluQuantV2 P50 = 4.844 ms (MK splits AIC W13 + AIV SwiGLU)"
+    },
+    {
+      "target_ops": ["moe_down"],
+      "measured_total_ms": 2.354,
+      "op_role": "AIC",
+      "aic_occ_frac": 1.0,
+      "hbm_frac": 0.9,
+      "note": "75L VA GroupedMatmul (W2) P50 = 2.354 ms"
+    },
+    {
+      "target_family": "moe_shared",
+      "measured_total_ms": 3.45,
+      "op_role": "AIC",
+      "aic_occ_frac": 1.0,
+      "hbm_frac": 0.9,
+      "note": "75L shared expert (up/gate/down + quant, 225 matmuls)"
+    },
+    {
+      "target_family": "moe_router",
+      "measured_total_ms": 0.96,
+      "op_role": "AIV",
+      "aiv_occ_frac": 1.0,
+      "hbm_frac": 0.4,
+      "note": "75L MoE gate matmul + gating topk + scatter/routing setup"
+    },
+    {
+      "target_ops": ["dispatch"],
+      "measured_total_ms": 2.489,
+      "op_role": "COMM",
+      "comm_frac": 1.0,
+      "note": "75L MoeDistributeDispatchV3 P50 = 2.489 ms (includes ~0.942 ms first-dispatch arrival skew)"
+    },
+    {
+      "target_ops": ["combine"],
+      "measured_total_ms": 2.745,
+      "op_role": "COMM",
+      "comm_frac": 1.0,
+      "note": "75L MoeDistributeCombineV3 P50 = 2.745 ms"
+    }
+  ]
+}

@@ -1,0 +1,604 @@
+{
+  "arms": [
+    "vf_4",
+    "vf_8",
+    "sp16_4",
+    "sp16_8"
+  ],
+  "features": {
+    "1024": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 16,
+        "graph_contract_hash": "3b563895f410a07565a7121dca5e0766e52ab362e14276304ca37d56041f7af6",
+        "merges": 28,
+        "prior_us": 5159.226162020513,
+        "seq": 1024,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 16,
+        "graph_contract_hash": "6e26700ecc65f2662286e53036080583f427e95964038cbec470e6cf3c016a9e",
+        "merges": 28,
+        "prior_us": 5171.24838559353,
+        "seq": 1024,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 16,
+        "graph_contract_hash": "e2decd25f3221b3d5ccedf79b14eb9658172662eba28ba1d566ba6972947875a",
+        "merges": 0,
+        "prior_us": 5433.703170900632,
+        "seq": 1024,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 16,
+        "graph_contract_hash": "319f024f1e6e08a15b8160d37f6e22d239015f1ddff19e2413dcd64c18cd1cb6",
+        "merges": 0,
+        "prior_us": 5441.72419447366,
+        "seq": 1024,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "128": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 2,
+        "graph_contract_hash": "10c3efd9cd889a1a7cf85a067fc7cb9b51621d36db7804e01dcf3f81fcc3f477",
+        "merges": 28,
+        "prior_us": 4997.020219701711,
+        "seq": 128,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 2,
+        "graph_contract_hash": "59e8911c817789b9d070a3f97a45c3b4c55fd73291d5c90bd898b56fd51d84b0",
+        "merges": 28,
+        "prior_us": 5009.042443274726,
+        "seq": 128,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 2,
+        "graph_contract_hash": "395afaf8275e177477131b5101d6b6a1ec7cb7f44cfc25860fe547ba1aebb49a",
+        "merges": 0,
+        "prior_us": 5004.552279080321,
+        "seq": 128,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 2,
+        "graph_contract_hash": "07bb11c1931cdc0697af7842321057f1e9953725e8b01d8b5ef0024cfe22ea19",
+        "merges": 0,
+        "prior_us": 5012.573302653339,
+        "seq": 128,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "160": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 3,
+        "graph_contract_hash": "bc9c6f77615338f50aea148d06237fb7355420b151e9df164cfa84908cd0f6b4",
+        "merges": 28,
+        "prior_us": 5002.813284288723,
+        "seq": 160,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 3,
+        "graph_contract_hash": "61c02fbc2ada3befe9d5c437e78c2cc1427f59e4bfd6b3adb38da2f9a2dcad46",
+        "merges": 28,
+        "prior_us": 5014.835507861737,
+        "seq": 160,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 3,
+        "graph_contract_hash": "89b7eb72db2db1ad1e147bfcb7c62493b0a0b382132b5aa670164e7587852c81",
+        "merges": 0,
+        "prior_us": 5028.419062340302,
+        "seq": 160,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 3,
+        "graph_contract_hash": "eef5d65c453c15807905aceb60b359b3f74390f75954663e354f20401d5d2e91",
+        "merges": 0,
+        "prior_us": 5036.440085913321,
+        "seq": 160,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "288": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 5,
+        "graph_contract_hash": "ad0777a65980653c11ccc8e544e728c71f709283b9f219693e560fab08e49b65",
+        "merges": 28,
+        "prior_us": 5025.985555234108,
+        "seq": 288,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 5,
+        "graph_contract_hash": "98c435cfff844429da0c5f0f645db12c2cd72c088777ecff9cc5e0fae1581259",
+        "merges": 28,
+        "prior_us": 5038.007778807124,
+        "seq": 288,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 5,
+        "graph_contract_hash": "5e412eeca992defdf06e7a44abc1dd28ebfff70fe600a2085eb152a04d1533b2",
+        "merges": 0,
+        "prior_us": 5089.72628586222,
+        "seq": 288,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 5,
+        "graph_contract_hash": "be7cffab3b7f462307299fb96c858a262fdda0cae75149fb4fcb278b4dbd1278",
+        "merges": 0,
+        "prior_us": 5097.7473094352445,
+        "seq": 288,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "416": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 7,
+        "graph_contract_hash": "f29fd6383b1d7b5dc5683c42930b80b929f46f1c9505785ae6f3544e47d9eca2",
+        "merges": 28,
+        "prior_us": 5049.157832376951,
+        "seq": 416,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 7,
+        "graph_contract_hash": "6744a9087dc8538160e9604273f4addd723dbb7550d9a1f70d8e31d041ff482a",
+        "merges": 28,
+        "prior_us": 5061.18005594997,
+        "seq": 416,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 7,
+        "graph_contract_hash": "07bcd280974c84357836e3491c226379f5e6635332ee3d1fa16e3d7d593dbf43",
+        "merges": 0,
+        "prior_us": 5151.033553788937,
+        "seq": 416,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 7,
+        "graph_contract_hash": "47abc313b099666ca2637eaa43763762407b8fb4c7a1a651f66f12351164d62b",
+        "merges": 0,
+        "prior_us": 5159.054577361958,
+        "seq": 416,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "608": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 10,
+        "graph_contract_hash": "ecc5645461f74cdb14868e1cc2882ad4ddb198cf4381825869d5842d58b8a506",
+        "merges": 28,
+        "prior_us": 5083.916251147351,
+        "seq": 608,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 10,
+        "graph_contract_hash": "68b697023d694bce5e7925398dc80ad4c6c0555d5b3030caa0d8927c7898523e",
+        "merges": 28,
+        "prior_us": 5095.938474720373,
+        "seq": 608,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 10,
+        "graph_contract_hash": "a7e30a8260354f13dbb7e2c81bb5772929739113e6e476ad4cc414e33553d082",
+        "merges": 0,
+        "prior_us": 5242.994477530551,
+        "seq": 608,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 10,
+        "graph_contract_hash": "9184c9680179f6c93f4cf5d6e43670fcc82d15d52acea3f59573cd3ed03e9950",
+        "merges": 0,
+        "prior_us": 5251.015501103573,
+        "seq": 608,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "704": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 11,
+        "graph_contract_hash": "01aeac8ff4bdf9315fd2c2ad52508c756b708598d26fcb725ac54dd4eac0dc80",
+        "merges": 28,
+        "prior_us": 5101.295461095011,
+        "seq": 704,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 11,
+        "graph_contract_hash": "5d0ad7f9b8a24ce06cedc998c8739eb846b6dd3a875fcfcea85be6d29f8c3f86",
+        "merges": 28,
+        "prior_us": 5113.317684668027,
+        "seq": 704,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 11,
+        "graph_contract_hash": "1b20e10e0fc4d89f7aa7db0411ee262595834ff79a39bbda7fef17c7453fed97",
+        "merges": 0,
+        "prior_us": 5280.434943419222,
+        "seq": 704,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 11,
+        "graph_contract_hash": "cfae4d92b5ec372fa11e37a5de18e1562ff63c81cd891182cee97edb501e143a",
+        "merges": 0,
+        "prior_us": 5288.45596699225,
+        "seq": 704,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "736": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 12,
+        "graph_contract_hash": "1e0818c2b9fbec7fbc529e233a4c0594eb16f4c48361b9151db0088a5019ee74",
+        "merges": 28,
+        "prior_us": 5107.0885311246575,
+        "seq": 736,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 12,
+        "graph_contract_hash": "82e0ace443557b8975342e80c9c9c97f7a85a3a3e864b8ef8f095d872ae7135b",
+        "merges": 28,
+        "prior_us": 5119.110754697675,
+        "seq": 736,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 12,
+        "graph_contract_hash": "4391df4bc87af54e4c78deb01f1972fc9cc3370d3df04a7e16113f72e8272f31",
+        "merges": 0,
+        "prior_us": 5304.301765718358,
+        "seq": 736,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 12,
+        "graph_contract_hash": "b1d7c65e031e5199b250df803c1c6fcbed0ded4dfd09880f1a4e1ec3624e5dcb",
+        "merges": 0,
+        "prior_us": 5312.322789291382,
+        "seq": 736,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "800": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 13,
+        "graph_contract_hash": "b46b0c170a11df27817f3b6ca7561ea4d3033cf4d35143753e520e33568b028f",
+        "merges": 28,
+        "prior_us": 5118.674671237627,
+        "seq": 800,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 13,
+        "graph_contract_hash": "71f7096c6c5541cf28a1910df060854e5211a0f5f9689cbb94278065b6f645fd",
+        "merges": 28,
+        "prior_us": 5130.696894810643,
+        "seq": 800,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 13,
+        "graph_contract_hash": "c834c2a99b2acef3f4225247deaef97073892d11b37d1e3a3befb51bd0f95a57",
+        "merges": 0,
+        "prior_us": 5334.955410699826,
+        "seq": 800,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 13,
+        "graph_contract_hash": "3a6eae9693b988da7d5b5e3199a5cb3c2f9860090c9d826377d903c31eaf704d",
+        "merges": 0,
+        "prior_us": 5342.976434272852,
+        "seq": 800,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "832": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 13,
+        "graph_contract_hash": "86e6d110cf0614ec33d4e6fdf2f04eb981ebcc0b63707125361b0fb76f53e09a",
+        "merges": 28,
+        "prior_us": 5124.467741316825,
+        "seq": 832,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 13,
+        "graph_contract_hash": "cdc541c34988b13ddc5498dd4dc16c2b059860238b955bc145736c1d876656e2",
+        "merges": 28,
+        "prior_us": 5136.489964889843,
+        "seq": 832,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 13,
+        "graph_contract_hash": "ee9a0add9ff93988aecb569f317836839a7fc3ab4bd66cc1177e825df86c219d",
+        "merges": 0,
+        "prior_us": 5341.742233352671,
+        "seq": 832,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 13,
+        "graph_contract_hash": "c2690bf43417b7ad4279e565f96d3d29e56540c84d865e14147bac15aa8600bd",
+        "merges": 0,
+        "prior_us": 5349.7632569256975,
+        "seq": 832,
+        "splits": 1,
+        "workers": 28
+      }
+    },
+    "960": {
+      "sp16_4": {
+        "arm": "sp16_4",
+        "chunks": 15,
+        "graph_contract_hash": "40f6ee96ca6dd9fb8105d70cb993432fc655e45b54f4f174e8c8e56f734f13c6",
+        "merges": 28,
+        "prior_us": 5147.640021749681,
+        "seq": 960,
+        "splits": 16,
+        "workers": 64
+      },
+      "sp16_8": {
+        "arm": "sp16_8",
+        "chunks": 15,
+        "graph_contract_hash": "c1d155034f09b16e01e7546ac9e21861311b853556155ad37825f4d95ada8615",
+        "merges": 28,
+        "prior_us": 5159.662245322699,
+        "seq": 960,
+        "splits": 16,
+        "workers": 64
+      },
+      "vf_4": {
+        "arm": "vf_4",
+        "chunks": 15,
+        "graph_contract_hash": "c39f9507e8647d01a4037366a308c284e58a4d4062cc10cc99938738cc5466ed",
+        "merges": 0,
+        "prior_us": 5403.049524792476,
+        "seq": 960,
+        "splits": 1,
+        "workers": 28
+      },
+      "vf_8": {
+        "arm": "vf_8",
+        "chunks": 15,
+        "graph_contract_hash": "459d4d51f32252153b900279ae28c4a1c7d8a85eaa33a0c02be2206a47a1e020",
+        "merges": 0,
+        "prior_us": 5411.070548365501,
+        "seq": 960,
+        "splits": 1,
+        "workers": 28
+      }
+    }
+  },
+  "head": true,
+  "layers": 28,
+  "min_w": 8,
+  "prior_us": {
+    "1024": {
+      "sp16_4": 5159.226162020513,
+      "sp16_8": 5171.24838559353,
+      "vf_4": 5433.703170900632,
+      "vf_8": 5441.72419447366
+    },
+    "128": {
+      "sp16_4": 4997.020219701711,
+      "sp16_8": 5009.042443274726,
+      "vf_4": 5004.552279080321,
+      "vf_8": 5012.573302653339
+    },
+    "160": {
+      "sp16_4": 5002.813284288723,
+      "sp16_8": 5014.835507861737,
+      "vf_4": 5028.419062340302,
+      "vf_8": 5036.440085913321
+    },
+    "288": {
+      "sp16_4": 5025.985555234108,
+      "sp16_8": 5038.007778807124,
+      "vf_4": 5089.72628586222,
+      "vf_8": 5097.7473094352445
+    },
+    "416": {
+      "sp16_4": 5049.157832376951,
+      "sp16_8": 5061.18005594997,
+      "vf_4": 5151.033553788937,
+      "vf_8": 5159.054577361958
+    },
+    "608": {
+      "sp16_4": 5083.916251147351,
+      "sp16_8": 5095.938474720373,
+      "vf_4": 5242.994477530551,
+      "vf_8": 5251.015501103573
+    },
+    "704": {
+      "sp16_4": 5101.295461095011,
+      "sp16_8": 5113.317684668027,
+      "vf_4": 5280.434943419222,
+      "vf_8": 5288.45596699225
+    },
+    "736": {
+      "sp16_4": 5107.0885311246575,
+      "sp16_8": 5119.110754697675,
+      "vf_4": 5304.301765718358,
+      "vf_8": 5312.322789291382
+    },
+    "800": {
+      "sp16_4": 5118.674671237627,
+      "sp16_8": 5130.696894810643,
+      "vf_4": 5334.955410699826,
+      "vf_8": 5342.976434272852
+    },
+    "832": {
+      "sp16_4": 5124.467741316825,
+      "sp16_8": 5136.489964889843,
+      "vf_4": 5341.742233352671,
+      "vf_8": 5349.7632569256975
+    },
+    "960": {
+      "sp16_4": 5147.640021749681,
+      "sp16_8": 5159.662245322699,
+      "vf_4": 5403.049524792476,
+      "vf_8": 5411.070548365501
+    }
+  },
+  "residual_slots": {
+    "common_us": 0,
+    "sp16_cap8_slope_us": 0,
+    "sp16_cap8_us": 0,
+    "sp16_tax_us": 0,
+    "vf_cap8_slope_us": 0,
+    "vf_cap8_us": 0,
+    "vf_chunk_delta_us": 0
+  },
+  "schema": "route2.qwen.v2.2",
+  "shortlist": {
+    "few4": {
+      "plan_hash": "22d93c6da54fcc3359030f95c17dcf4c7238242d0ffd5f511f97707749070fe5",
+      "policy": {
+        "cap": 8,
+        "tight_cap": 4,
+        "tight_max_prods": 4
+      },
+      "prior_us": [
+        5004.428002653337,
+        5280.310666992245,
+        5163.103085593528
+      ]
+    },
+    "sp8": {
+      "plan_hash": "3c719358d45e3479abc141e14dde94df24a5b19c3f1f77190248a0f56bed434a",
+      "policy": {
+        "cap": 4
+      },
+      "prior_us": [
+        5015.526300054562,
+        5220.392896629629,
+        5334.207679061321
+      ]
+    },
+    "sw64": {
+      "plan_hash": "ffa36e9d4f7d6df6bb56ae959aa786637d32b6186b77f17eb51a33f7d707b537",
+      "policy": {
+        "cap": 8,
+        "sw": 64
+      },
+      "prior_us": [
+        5012.850965711182,
+        5288.733630050084,
+        5171.526048651369
+      ]
+    },
+    "wide24": {
+      "plan_hash": "a655757b6ded2a0317a5847c07e7e44be3b5fc4a50d9efbb4a326e34a79ce35e",
+      "policy": {
+        "cap": 8,
+        "tight_cap": 4,
+        "tight_hi_w": 24
+      },
+      "prior_us": [
+        5004.2929026533375,
+        5280.175566992247,
+        5162.967985593528
+      ]
+    }
+  }
+}

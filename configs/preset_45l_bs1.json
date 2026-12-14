@@ -1,0 +1,38 @@
+{
+  "name": "glm53_flash_45l_bs1_255k",
+  "description": "GLM-5.3 Flash 45L (34 KDA + 11 DSA, 3 Dense + 42 MoE), 255K hot prefix, BS1, TP8/DP1/EP8, MTP0 on A5-POD-DT-8P.",
+  "model": "models/glm5.3-flash.json",
+  "hardware": "hardware/A5-POD-DT-8P.json",
+  "quant": "quantization/part_w4a4.json",
+  "offload": "offload/no_offload.json",
+  "scope": "backbone",
+  "model_overrides": {},
+  "inf_overrides": {
+    "mBS": 1,
+    "total_bs": 1,
+    "total_npu": 8,
+    "dp": 1,
+    "attn_tp": 8,
+    "lm_head_tp": 8,
+    "moe_tp": 1,
+    "ep": 8,
+    "pp": 1,
+    "cp": 1,
+    "seq_len": 1,
+    "chunk_size": 1,
+    "cache_len": 261120,
+    "mtp": 0,
+    "mtp_adp": 1,
+    "mtp_alg": "mtp",
+    "ep_ratio": 1.08
+  },
+  "fusion_switches": {
+    "ub_act_elim_ratio": 1.0,
+    "li_page_reuse_ratio": 0.0,
+    "li_mem_sensitivity_f": 0.5,
+    "remove_first_dispatch_skew_us": 0.0,
+    "tile_stream_overlap": 0.85,
+    "stream_tiles": 8
+  },
+  "calibration": "cal_45l_bs1_va.json"
+}
