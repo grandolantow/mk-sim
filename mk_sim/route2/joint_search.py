@@ -463,3 +463,20 @@ def post_cap_queue_search(ctx, plan, policy, physics_v23, *, budget=8, seed=42, 
             break
     return dict(plan=plan, tried=tried, accepted=accepted,
                 status="STATIC_VALID" if accepted else "NO_POST_CAP_QUEUE_IMPROVEMENT")
+
+
+from .joint_search_v2 import (  # noqa: E402, F401
+    EvaluationRecord,
+    FastAnalyticScreener,
+    InnerScheduleConfig,
+    JointCandidate,
+    JointSearchV2,
+    JointSearchV2Config,
+    OuterCandidate,
+    PairwiseRidgeSurrogate,
+    ReoptROIRecord,
+    build_layout_rewrite_candidates,
+    extract_features,
+    generate_candidate_pool,
+    run_joint_search_v2,
+)
