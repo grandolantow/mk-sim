@@ -677,3 +677,1085 @@ extern "C" void update_edges_v23(PreparedNative* h,const I* off,const I* edges,
     h->input.edge_wake_us=wake;
     h->input.tile_counter_us=counter;
 }
+
+
+// ============================================================================
+// IncrementalL0 Native C++ Engine (Additive ABI v1)
+// Mirrors mk_sim/route2/incremental_l0.py to < 1e-6 us (exact IEEE-754 order).
+// Zero changes to any existing L1/v2.2/v2.3 struct layout or exported symbol.
+// ============================================================================
+
+extern "C" {
+struct R2IncL0Result {
+    double latency_us;
+    double makespan_us;
+    int32_t topology_nodes;
+    int32_t forward_nodes;
+    int32_t backward_nodes;
+    int32_t status;
+};
+
+struct R2IncL0Delta {
+    int32_t op;
+    int32_t arg0;
+    int32_t arg1;
+    int32_t arg2;
+    double value;
+};
+} // extern "C"
+
+static_assert(sizeof(R2IncL0Result) == 32, "R2IncL0Result must be 32 bytes");
+static_assert(sizeof(R2IncL0Delta) == 24, "R2IncL0Delta must be 24 bytes");
+
+struct R2IncL0Handle {
+    static constexpr int32_t STATUS_OK = 0;
+    static constexpr int32_t STATUS_ERR_ARG = 1;
+    static constexpr int32_t STATUS_ERR_CYCLE = 2;
+    static constexpr int32_t STATUS_ERR_RANGE = 3;
+    static constexpr int32_t STATUS_ERR_INTERNAL = 4;
+
+    static constexpr int32_t OP_SWAP = 0;
+    static constexpr int32_t OP_MOVE = 1;
+    static constexpr int32_t OP_SET_DURATION = 2;
+
+    static constexpr int32_t FIELD_SERVICE = 0;
+    static constexpr int32_t FIELD_DISPATCH = 1;
+    static constexpr int32_t FIELD_NOTIFY = 2;
+
+    struct Adj {
+        int32_t node;
+        int32_t weight;
+        uint8_t fixed;
+    };
+    struct OwnerPos {
+        int32_t lane;
+        int32_t pos;
+    };
+    struct Group {
+        std::vector<int32_t> prods;
+        std::vector<int32_t> unique_targets;
+        std::vector<std::pair<int32_t, int32_t>> pairs;
+    };
+    struct SavedEdge {
+        int32_t u;
+        int32_t v;
+        int32_t weight;
+        uint8_t fixed;
+    };
+
+    int32_t n = 0;
+    int32_t num_lanes = 0;
+    double wake_us = 0.0;
+    double wake_per_lane_us = 0.0;
+
+    std::vector<std::vector<int32_t>> queues;
+    std::vector<std::vector<OwnerPos>> owners;
+    std::vector<int32_t> order;
+    std::vector<int32_t> index;
+
+    std::vector<std::vector<Adj>> succ;
+    std::vector<std::vector<Adj>> pred;
+
+    std::vector<Group> groups;
+    std::vector<std::vector<int32_t>> touch;
+
+    std::vector<double> service;
+    std::vector<double> dispatch;
+    std::vector<double> notify;
+    std::vector<double> start;
+    std::vector<double> end;
+    std::vector<double> finish;
+    std::vector<double> tail;
+    std::vector<int32_t> parent;
+
+    std::vector<int32_t> first_nodes;
+    std::vector<int32_t> last_nodes;
+
+    std::vector<int32_t> sink_list;
+    std::vector<int32_t> sink_pos;
+
+    // Reusable scratch buffers for zero-allocation hot delta paths.
+    std::vector<uint32_t> seen_mark;
+    uint32_t seen_gen = 1;
+    std::vector<uint32_t> rem_mark;
+    uint32_t rem_gen = 1;
+    std::vector<uint32_t> first_mark;
+    std::vector<int32_t> first_pos;
+    uint32_t first_gen = 1;
+    std::vector<uint32_t> grp_mark;
+    uint32_t grp_gen = 1;
+    std::vector<uint32_t> src_mark;
+    uint32_t src_gen = 1;
+
+    std::vector<int32_t> repair_deg;
+    std::vector<int32_t> repair_q;
+    std::vector<int32_t> repair_out;
+    std::vector<std::pair<int32_t, int32_t>> heap_buf;
+    std::vector<int32_t> dirty_fwd;
+    std::vector<int32_t> dirty_bwd;
+    std::vector<SavedEdge> removed_buf;
+    std::vector<std::pair<int32_t, int32_t>> added_buf;
+    std::vector<std::pair<int32_t, int32_t>> changed_buf;
+
+    int32_t last_topo_nodes = 0;
+    int32_t last_fwd_nodes = 0;
+    int32_t last_bwd_nodes = 0;
+    bool save_probe_order = false;
+    int32_t probe_order_lo = 0;
+    std::vector<int32_t> probe_saved_order;
+
+    static uint32_t next_gen(std::vector<uint32_t>& marks, uint32_t& gen) noexcept {
+        ++gen;
+        if (gen == 0) {
+            std::fill(marks.begin(), marks.end(), 0u);
+            gen = 1;
+        }
+        return gen;
+    }
+
+    static Adj* find_edge(std::vector<Adj>& adj, int32_t target) noexcept {
+        for (auto& e : adj) {
+            if (e.node == target) return &e;
+        }
+        return nullptr;
+    }
+
+    static bool erase_edge(std::vector<Adj>& adj, int32_t target) noexcept {
+        for (size_t i = 0; i < adj.size(); ++i) {
+            if (adj[i].node == target) {
+                adj.erase(adj.begin() + static_cast<std::vector<Adj>::difference_type>(i));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    int32_t find_pos(int32_t u, int32_t lane) const noexcept {
+        for (const auto& op : owners[static_cast<size_t>(u)]) {
+            if (op.lane == lane) return op.pos;
+        }
+        return -1;
+    }
+
+    void set_pos(int32_t u, int32_t lane, int32_t new_pos) noexcept {
+        for (auto& op : owners[static_cast<size_t>(u)]) {
+            if (op.lane == lane) {
+                op.pos = new_pos;
+                return;
+            }
+        }
+    }
+
+    void update_sink(int32_t u) {
+        const size_t su = static_cast<size_t>(u);
+        const bool should_be_sink = succ[su].empty();
+        const int32_t pos = sink_pos[su];
+        if (should_be_sink && pos < 0) {
+            sink_pos[su] = static_cast<int32_t>(sink_list.size());
+            sink_list.push_back(u);
+        } else if (!should_be_sink && pos >= 0) {
+            const int32_t last_u = sink_list.back();
+            sink_list[static_cast<size_t>(pos)] = last_u;
+            sink_pos[static_cast<size_t>(last_u)] = pos;
+            sink_list.pop_back();
+            sink_pos[su] = -1;
+        }
+    }
+
+    void rebuild_sinks() {
+        sink_list.clear();
+        sink_pos.assign(static_cast<size_t>(n), -1);
+        for (int32_t u = 0; u < n; ++u) {
+            if (succ[static_cast<size_t>(u)].empty()) {
+                sink_pos[static_cast<size_t>(u)] = static_cast<int32_t>(sink_list.size());
+                sink_list.push_back(u);
+            }
+        }
+    }
+
+    bool step_forward(int32_t v) noexcept {
+        const size_t sv = static_cast<size_t>(v);
+        double plain = 0.0;
+        double visible = 0.0;
+        int32_t par = -1;
+        int32_t pub = -1;
+        for (const auto& pe : pred[sv]) {
+            const int32_t u = pe.node;
+            const double fu = finish[static_cast<size_t>(u)];
+            if (pe.weight > 0) {
+                const double t = (fu + wake_us) + (wake_per_lane_us * static_cast<double>(pe.weight));
+                if (t > visible) {
+                    visible = t;
+                    pub = u;
+                }
+            } else if (fu > plain) {
+                plain = fu;
+                par = u;
+            }
+        }
+        const double ready = plain + dispatch[sv];
+        if (visible > ready) {
+            parent[sv] = pub;
+            start[sv] = visible;
+        } else {
+            parent[sv] = par;
+            start[sv] = ready;
+        }
+        end[sv] = start[sv] + service[sv];
+        const double old_f = finish[sv];
+        finish[sv] = end[sv] + notify[sv];
+        return old_f != finish[sv];
+    }
+
+    bool step_backward(int32_t u) noexcept {
+        const size_t su = static_cast<size_t>(u);
+        const double old_t = tail[su];
+        double rest = 0.0;
+        for (const auto& se : succ[su]) {
+            const size_t sv = static_cast<size_t>(se.node);
+            const double edge_us = se.weight > 0
+                ? (wake_us + wake_per_lane_us * static_cast<double>(se.weight))
+                : dispatch[sv];
+            const double cand = tail[sv] + edge_us;
+            if (cand > rest) rest = cand;
+        }
+        tail[su] = (service[su] + notify[su]) + rest;
+        return old_t != tail[su];
+    }
+
+    int32_t propagate(const std::vector<int32_t>& dirty, bool reverse) {
+        const uint32_t gen = next_gen(seen_mark, seen_gen);
+        heap_buf.clear();
+        int32_t count = 0;
+        const int32_t sign = reverse ? -1 : 1;
+        const std::greater<std::pair<int32_t, int32_t>> cmp{};
+
+        auto push_node = [&](int32_t u) {
+            const size_t su = static_cast<size_t>(u);
+            if (seen_mark[su] != gen) {
+                seen_mark[su] = gen;
+                ++count;
+                heap_buf.emplace_back(sign * index[su], u);
+                std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
+            }
+        };
+
+        for (int32_t u : dirty) {
+            push_node(u);
+        }
+
+        while (!heap_buf.empty()) {
+            std::pop_heap(heap_buf.begin(), heap_buf.end(), cmp);
+            const int32_t u = heap_buf.back().second;
+            heap_buf.pop_back();
+            if (reverse) {
+                if (step_backward(u)) {
+                    for (const auto& pe : pred[static_cast<size_t>(u)]) {
+                        push_node(pe.node);
+                    }
+                }
+            } else {
+                if (step_forward(u)) {
+                    for (const auto& se : succ[static_cast<size_t>(u)]) {
+                        push_node(se.node);
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    bool compute_full_topo(std::vector<int32_t>& out_order) {
+        std::vector<int32_t> deg(static_cast<size_t>(n), 0);
+        repair_q.clear();
+        out_order.clear();
+        out_order.reserve(static_cast<size_t>(n));
+        for (int32_t v = 0; v < n; ++v) {
+            const int32_t d = static_cast<int32_t>(pred[static_cast<size_t>(v)].size());
+            deg[static_cast<size_t>(v)] = d;
+            if (d == 0) repair_q.push_back(v);
+        }
+        size_t head = 0;
+        while (head < repair_q.size()) {
+            const int32_t u = repair_q[head++];
+            out_order.push_back(u);
+            for (const auto& se : succ[static_cast<size_t>(u)]) {
+                int32_t& dv = deg[static_cast<size_t>(se.node)];
+                if (--dv == 0) repair_q.push_back(se.node);
+            }
+        }
+        return static_cast<int32_t>(out_order.size()) == n;
+    }
+
+    int32_t repair_block(int32_t a, int32_t b) {
+        const int32_t lo = index[static_cast<size_t>(a)];
+        const int32_t hi = index[static_cast<size_t>(b)];
+        if (lo > hi) return -1;
+        const int32_t len = hi - lo + 1;
+        repair_deg.assign(static_cast<size_t>(len), 0);
+        repair_q.clear();
+        repair_out.clear();
+        repair_out.reserve(static_cast<size_t>(len));
+
+        for (int32_t k = 0; k < len; ++k) {
+            const int32_t v = order[static_cast<size_t>(lo + k)];
+            int32_t d = 0;
+            for (const auto& pe : pred[static_cast<size_t>(v)]) {
+                const int32_t idx_u = index[static_cast<size_t>(pe.node)];
+                if (idx_u >= lo && idx_u <= hi) ++d;
+            }
+            repair_deg[static_cast<size_t>(k)] = d;
+            if (d == 0) repair_q.push_back(v);
+        }
+
+        size_t head = 0;
+        while (head < repair_q.size()) {
+            const int32_t u = repair_q[head++];
+            repair_out.push_back(u);
+            for (const auto& se : succ[static_cast<size_t>(u)]) {
+                const int32_t v = se.node;
+                const int32_t idx_v = index[static_cast<size_t>(v)];
+                if (idx_v >= lo && idx_v <= hi) {
+                    int32_t& dv = repair_deg[static_cast<size_t>(idx_v - lo)];
+                    if (--dv == 0) repair_q.push_back(v);
+                }
+            }
+        }
+
+        if (static_cast<int32_t>(repair_out.size()) != len) return -1;
+        if (save_probe_order) {
+            probe_order_lo = lo;
+            probe_saved_order.assign(order.begin() + lo, order.begin() + hi + 1);
+        }
+        for (int32_t k = 0; k < len; ++k) {
+            const int32_t v = repair_out[static_cast<size_t>(k)];
+            order[static_cast<size_t>(lo + k)] = v;
+            index[static_cast<size_t>(v)] = lo + k;
+        }
+        return len;
+    }
+
+    void update_group_weights(int32_t gid) {
+        const auto& grp = groups[static_cast<size_t>(gid)];
+        const uint32_t rgen = next_gen(rem_mark, rem_gen);
+        const uint32_t fgen = next_gen(first_mark, first_gen);
+        int32_t first_count = 0;
+
+        for (int32_t v : grp.unique_targets) {
+            const auto& v_owners = owners[static_cast<size_t>(v)];
+            bool covered = false;
+            if (!grp.prods.empty() && !v_owners.empty()) {
+                covered = true;
+                for (const auto& op : v_owners) {
+                    const int32_t l = op.lane;
+                    const int32_t pv = op.pos;
+                    for (int32_t u : grp.prods) {
+                        const int32_t pu = find_pos(u, l);
+                        if (pu < 0 || pu >= pv) {
+                            covered = false;
+                            break;
+                        }
+                    }
+                    if (!covered) break;
+                }
+            }
+            if (covered) continue;
+            rem_mark[static_cast<size_t>(v)] = rgen;
+            for (const auto& op : v_owners) {
+                const size_t sl = static_cast<size_t>(op.lane);
+                if (first_mark[sl] != fgen) {
+                    first_mark[sl] = fgen;
+                    first_pos[sl] = op.pos;
+                    ++first_count;
+                } else if (op.pos < first_pos[sl]) {
+                    first_pos[sl] = op.pos;
+                }
+            }
+        }
+
+        const int32_t w_phys = std::min<int32_t>(96, first_count);
+        for (const auto& jp : grp.pairs) {
+            const int32_t j = jp.first;
+            const int32_t v = jp.second;
+            bool keep = false;
+            if (rem_mark[static_cast<size_t>(v)] == rgen) {
+                const auto& v_owners = owners[static_cast<size_t>(v)];
+                if (v_owners.empty()) {
+                    keep = true;
+                } else {
+                    for (const auto& op : v_owners) {
+                        const size_t sl = static_cast<size_t>(op.lane);
+                        if (first_mark[sl] == fgen && first_pos[sl] == op.pos) {
+                            keep = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            const int32_t new_w = keep ? w_phys : 0;
+            Adj* se = find_edge(succ[static_cast<size_t>(j)], v);
+            if (se && se->weight != new_w) {
+                se->weight = new_w;
+                Adj* pe = find_edge(pred[static_cast<size_t>(v)], j);
+                if (pe) pe->weight = new_w;
+                changed_buf.emplace_back(j, v);
+            }
+        }
+    }
+
+    double compute_makespan_us() const noexcept {
+        double mx = 0.0;
+        for (int32_t s : sink_list) {
+            const double f = finish[static_cast<size_t>(s)];
+            if (f > mx) mx = f;
+        }
+        return mx;
+    }
+
+    double compute_latency_us() const noexcept {
+        double max_end = 0.0;
+        if (!last_nodes.empty()) {
+            max_end = end[static_cast<size_t>(last_nodes[0])];
+            for (size_t i = 1; i < last_nodes.size(); ++i) {
+                const double e = end[static_cast<size_t>(last_nodes[i])];
+                if (e > max_end) max_end = e;
+            }
+        } else if (n > 0) {
+            max_end = end[0];
+            for (int32_t u = 1; u < n; ++u) {
+                const double e = end[static_cast<size_t>(u)];
+                if (e > max_end) max_end = e;
+            }
+        }
+        double min_start = 0.0;
+        if (!first_nodes.empty()) {
+            min_start = start[static_cast<size_t>(first_nodes[0])];
+            for (size_t i = 1; i < first_nodes.size(); ++i) {
+                const double s = start[static_cast<size_t>(first_nodes[i])];
+                if (s < min_start) min_start = s;
+            }
+        }
+        return max_end - min_start;
+    }
+
+    void fill_result(R2IncL0Result* out, int32_t status,
+                     int32_t topo_n, int32_t fwd_n, int32_t bwd_n) const noexcept {
+        if (!out) return;
+        out->latency_us = compute_latency_us();
+        out->makespan_us = compute_makespan_us();
+        out->topology_nodes = topo_n;
+        out->forward_nodes = fwd_n;
+        out->backward_nodes = bwd_n;
+        out->status = status;
+    }
+
+    bool shared_other_lane_adjacent(int32_t u, int32_t v, int32_t skip_lane) const noexcept {
+        for (const auto& op : owners[static_cast<size_t>(u)]) {
+            if (op.lane != skip_lane) {
+                if (find_pos(v, op.lane) == op.pos + 1) return true;
+            }
+        }
+        return false;
+    }
+
+    int32_t apply_queue_edges_and_propagate(
+        int32_t lane,
+        const std::pair<int32_t, int32_t> rem_pairs[3],
+        const std::pair<int32_t, int32_t> add_pairs[3],
+        int32_t repair_lo_node,
+        int32_t repair_hi_node,
+        int32_t touched_lo_pos,
+        int32_t touched_hi_pos,
+        bool is_swap,
+        int32_t src_pos,
+        int32_t dst_pos,
+        R2IncL0Result* out) {
+        removed_buf.clear();
+        added_buf.clear();
+        for (int k = 0; k < 3; ++k) {
+            const int32_t u = rem_pairs[k].first;
+            const int32_t v = rem_pairs[k].second;
+            if (u < 0 || v < 0) continue;
+            Adj* se = find_edge(succ[static_cast<size_t>(u)], v);
+            if (!se || se->fixed) continue;
+            if (shared_other_lane_adjacent(u, v, lane)) continue;
+            removed_buf.push_back({u, v, se->weight, se->fixed});
+            erase_edge(succ[static_cast<size_t>(u)], v);
+            erase_edge(pred[static_cast<size_t>(v)], u);
+        }
+        for (int k = 0; k < 3; ++k) {
+            const int32_t u = add_pairs[k].first;
+            const int32_t v = add_pairs[k].second;
+            if (u >= 0 && v >= 0 && !find_edge(succ[static_cast<size_t>(u)], v)) {
+                succ[static_cast<size_t>(u)].push_back({v, 0, 0});
+                pred[static_cast<size_t>(v)].push_back({u, 0, 0});
+                added_buf.emplace_back(u, v);
+            }
+        }
+
+        const int32_t block = repair_block(repair_lo_node, repair_hi_node);
+        if (block < 0) {
+            for (const auto& e : added_buf) {
+                erase_edge(succ[static_cast<size_t>(e.first)], e.second);
+                erase_edge(pred[static_cast<size_t>(e.second)], e.first);
+            }
+            for (const auto& e : removed_buf) {
+                succ[static_cast<size_t>(e.u)].push_back({e.v, e.weight, e.fixed});
+                pred[static_cast<size_t>(e.v)].push_back({e.u, e.weight, e.fixed});
+            }
+            fill_result(out, STATUS_ERR_CYCLE, 0, 0, 0);
+            return STATUS_ERR_CYCLE;
+        }
+
+        auto& q = queues[static_cast<size_t>(lane)];
+        if (is_swap) {
+            const int32_t a = q[static_cast<size_t>(src_pos)];
+            const int32_t b = q[static_cast<size_t>(src_pos + 1)];
+            q[static_cast<size_t>(src_pos)] = b;
+            q[static_cast<size_t>(src_pos + 1)] = a;
+            set_pos(a, lane, src_pos + 1);
+            set_pos(b, lane, src_pos);
+        } else {
+            if (src_pos < dst_pos) {
+                std::rotate(q.begin() + src_pos, q.begin() + src_pos + 1, q.begin() + dst_pos + 1);
+            } else {
+                std::rotate(q.begin() + dst_pos, q.begin() + src_pos, q.begin() + src_pos + 1);
+            }
+            for (int32_t p = touched_lo_pos; p <= touched_hi_pos; ++p) {
+                set_pos(q[static_cast<size_t>(p)], lane, p);
+            }
+        }
+
+        changed_buf.clear();
+        for (const auto& e : removed_buf) changed_buf.emplace_back(e.u, e.v);
+        for (const auto& e : added_buf) changed_buf.emplace_back(e.first, e.second);
+
+        if (!groups.empty()) {
+            const uint32_t ggen = next_gen(grp_mark, grp_gen);
+            for (int32_t p = touched_lo_pos; p <= touched_hi_pos; ++p) {
+                const int32_t node = q[static_cast<size_t>(p)];
+                for (int32_t gid : touch[static_cast<size_t>(node)]) {
+                    if (grp_mark[static_cast<size_t>(gid)] != ggen) {
+                        grp_mark[static_cast<size_t>(gid)] = ggen;
+                        update_group_weights(gid);
+                    }
+                }
+            }
+        }
+
+        dirty_fwd.clear();
+        dirty_bwd.clear();
+        const uint32_t sgen = next_gen(src_mark, src_gen);
+        for (const auto& e : changed_buf) {
+            dirty_fwd.push_back(e.second);
+            const size_t su = static_cast<size_t>(e.first);
+            if (src_mark[su] != sgen) {
+                src_mark[su] = sgen;
+                dirty_bwd.push_back(e.first);
+                update_sink(e.first);
+            }
+        }
+
+        const int32_t fwd_n = propagate(dirty_fwd, false);
+        const int32_t bwd_n = propagate(dirty_bwd, true);
+        last_topo_nodes = block;
+        last_fwd_nodes = fwd_n;
+        last_bwd_nodes = bwd_n;
+        fill_result(out, STATUS_OK, block, fwd_n, bwd_n);
+        return STATUS_OK;
+    }
+
+    int32_t do_swap(int32_t lane, int32_t pos, R2IncL0Result* out) {
+        if (lane < 0 || lane >= num_lanes) {
+            fill_result(out, STATUS_ERR_RANGE, 0, 0, 0);
+            return STATUS_ERR_RANGE;
+        }
+        const auto& q = queues[static_cast<size_t>(lane)];
+        const int32_t qlen = static_cast<int32_t>(q.size());
+        if (pos < 0 || pos >= qlen - 1) {
+            fill_result(out, STATUS_ERR_RANGE, 0, 0, 0);
+            return STATUS_ERR_RANGE;
+        }
+        const int32_t a = q[static_cast<size_t>(pos)];
+        const int32_t b = q[static_cast<size_t>(pos + 1)];
+        const int32_t prev = pos > 0 ? q[static_cast<size_t>(pos - 1)] : -1;
+        const int32_t next = pos + 2 < qlen ? q[static_cast<size_t>(pos + 2)] : -1;
+        const std::pair<int32_t, int32_t> rem_pairs[3] = {{prev, a}, {a, b}, {b, next}};
+        const std::pair<int32_t, int32_t> add_pairs[3] = {{prev, b}, {b, a}, {a, next}};
+        return apply_queue_edges_and_propagate(
+            lane, rem_pairs, add_pairs, a, b, pos, pos + 1, true, pos, pos + 1, out);
+    }
+
+    int32_t do_move(int32_t lane, int32_t src, int32_t dst, R2IncL0Result* out) {
+        if (lane < 0 || lane >= num_lanes) {
+            fill_result(out, STATUS_ERR_RANGE, 0, 0, 0);
+            return STATUS_ERR_RANGE;
+        }
+        const auto& q = queues[static_cast<size_t>(lane)];
+        const int32_t qlen = static_cast<int32_t>(q.size());
+        if (src < 0 || src >= qlen || dst < 0 || dst >= qlen) {
+            fill_result(out, STATUS_ERR_RANGE, 0, 0, 0);
+            return STATUS_ERR_RANGE;
+        }
+        if (src == dst) {
+            last_topo_nodes = 0;
+            last_fwd_nodes = 0;
+            last_bwd_nodes = 0;
+            fill_result(out, STATUS_OK, 0, 0, 0);
+            return STATUS_OK;
+        }
+        if (dst == src + 1) return do_swap(lane, src, out);
+        if (src == dst + 1) return do_swap(lane, dst, out);
+
+        const int32_t u = q[static_cast<size_t>(src)];
+        if (src < dst) {
+            const int32_t p = src > 0 ? q[static_cast<size_t>(src - 1)] : -1;
+            const int32_t n1 = q[static_cast<size_t>(src + 1)];
+            const int32_t d0 = q[static_cast<size_t>(dst)];
+            const int32_t d1 = dst + 1 < qlen ? q[static_cast<size_t>(dst + 1)] : -1;
+            const std::pair<int32_t, int32_t> rem_pairs[3] = {{p, u}, {u, n1}, {d0, d1}};
+            const std::pair<int32_t, int32_t> add_pairs[3] = {{p, n1}, {d0, u}, {u, d1}};
+            return apply_queue_edges_and_propagate(
+                lane, rem_pairs, add_pairs, u, d0, src, dst, false, src, dst, out);
+        } else {
+            const int32_t dp = dst > 0 ? q[static_cast<size_t>(dst - 1)] : -1;
+            const int32_t d0 = q[static_cast<size_t>(dst)];
+            const int32_t p = q[static_cast<size_t>(src - 1)];
+            const int32_t n1 = src + 1 < qlen ? q[static_cast<size_t>(src + 1)] : -1;
+            const std::pair<int32_t, int32_t> rem_pairs[3] = {{dp, d0}, {p, u}, {u, n1}};
+            const std::pair<int32_t, int32_t> add_pairs[3] = {{dp, u}, {u, d0}, {p, n1}};
+            return apply_queue_edges_and_propagate(
+                lane, rem_pairs, add_pairs, d0, u, dst, src, false, src, dst, out);
+        }
+    }
+
+    int32_t do_set_duration(int32_t node, int32_t field, double val, R2IncL0Result* out) {
+        if (node < 0 || node >= n) {
+            fill_result(out, STATUS_ERR_RANGE, 0, 0, 0);
+            return STATUS_ERR_RANGE;
+        }
+        if (field < FIELD_SERVICE || field > FIELD_NOTIFY || !std::isfinite(val) || val < 0.0) {
+            fill_result(out, STATUS_ERR_ARG, 0, 0, 0);
+            return STATUS_ERR_ARG;
+        }
+        const size_t sn = static_cast<size_t>(node);
+        if (field == FIELD_SERVICE) {
+            service[sn] = val;
+        } else if (field == FIELD_DISPATCH) {
+            dispatch[sn] = val;
+        } else {
+            notify[sn] = val;
+        }
+        dirty_fwd.clear();
+        dirty_fwd.push_back(node);
+        dirty_bwd.clear();
+        if (field == FIELD_DISPATCH) {
+            for (const auto& pe : pred[sn]) {
+                dirty_bwd.push_back(pe.node);
+            }
+        } else {
+            dirty_bwd.push_back(node);
+        }
+        const int32_t fwd_n = propagate(dirty_fwd, false);
+        const int32_t bwd_n = propagate(dirty_bwd, true);
+        last_topo_nodes = 0;
+        last_fwd_nodes = fwd_n;
+        last_bwd_nodes = bwd_n;
+        fill_result(out, STATUS_OK, 0, fwd_n, bwd_n);
+        return STATUS_OK;
+    }
+
+    int32_t do_eval_full(bool rebuild_topo, R2IncL0Result* out) {
+        int32_t topo_n = 0;
+        if (rebuild_topo) {
+            std::vector<int32_t> new_order;
+            if (!compute_full_topo(new_order)) {
+                fill_result(out, STATUS_ERR_CYCLE, 0, 0, 0);
+                return STATUS_ERR_CYCLE;
+            }
+            order.swap(new_order);
+            for (int32_t i = 0; i < n; ++i) {
+                index[static_cast<size_t>(order[static_cast<size_t>(i)])] = i;
+            }
+            topo_n = n;
+        }
+        for (int32_t i = 0; i < n; ++i) {
+            step_forward(order[static_cast<size_t>(i)]);
+        }
+        for (int32_t i = n - 1; i >= 0; --i) {
+            step_backward(order[static_cast<size_t>(i)]);
+        }
+        rebuild_sinks();
+        last_topo_nodes = topo_n;
+        last_fwd_nodes = n;
+        last_bwd_nodes = n;
+        fill_result(out, STATUS_OK, topo_n, n, n);
+        return STATUS_OK;
+    }
+};
+
+extern "C" R2IncL0Handle* r2_inc_l0_create(
+    int32_t n,
+    int32_t num_lanes,
+    const int32_t* lane_offsets,
+    const int32_t* lane_nodes,
+    const int32_t* order,
+    const int32_t* succ_offsets,
+    const int32_t* succ_nodes,
+    const int32_t* succ_weights,
+    const int32_t* succ_fixed,
+    int32_t num_groups,
+    const int32_t* group_prod_offsets,
+    const int32_t* group_prods,
+    const int32_t* group_pair_offsets,
+    const int32_t* group_pair_joins,
+    const int32_t* group_pair_targets,
+    const double* service_us,
+    const double* dispatch_us,
+    const double* notify_us,
+    double wake_us,
+    double wake_per_lane_us,
+    int32_t num_first,
+    const int32_t* first_nodes,
+    int32_t num_last,
+    const int32_t* last_nodes) noexcept {
+    if (n <= 0 || num_lanes < 0 || num_groups < 0 || num_first < 0 || num_last < 0) return nullptr;
+    if (!succ_offsets || !service_us || !dispatch_us || !notify_us) return nullptr;
+    if (num_lanes > 0 && !lane_offsets) return nullptr;
+    if (num_first > 0 && !first_nodes) return nullptr;
+    if (num_last > 0 && !last_nodes) return nullptr;
+    if (!std::isfinite(wake_us) || wake_us < 0.0 ||
+        !std::isfinite(wake_per_lane_us) || wake_per_lane_us < 0.0) return nullptr;
+    if (num_groups > 0 && (!group_prod_offsets || !group_pair_offsets)) return nullptr;
+
+    try {
+        auto h = std::make_unique<R2IncL0Handle>();
+        const size_t sn = static_cast<size_t>(n);
+        const size_t sl = static_cast<size_t>(num_lanes);
+        h->n = n;
+        h->num_lanes = num_lanes;
+        h->wake_us = wake_us;
+        h->wake_per_lane_us = wake_per_lane_us;
+
+        h->queues.resize(sl);
+        h->owners.resize(sn);
+        if (num_lanes > 0) {
+            if (lane_offsets[0] != 0) return nullptr;
+            const int32_t total_q = lane_offsets[num_lanes];
+            if (total_q < 0 || (total_q > 0 && !lane_nodes)) return nullptr;
+            for (int32_t l = 0; l < num_lanes; ++l) {
+                const int32_t lo = lane_offsets[l];
+                const int32_t hi = lane_offsets[l + 1];
+                if (lo < 0 || hi < lo) return nullptr;
+                auto& q = h->queues[static_cast<size_t>(l)];
+                q.reserve(static_cast<size_t>(hi - lo));
+                for (int32_t p = lo; p < hi; ++p) {
+                    const int32_t u = lane_nodes[p];
+                    if (u < 0 || u >= n) return nullptr;
+                    if (h->find_pos(u, l) >= 0) return nullptr;
+                    h->owners[static_cast<size_t>(u)].push_back({l, p - lo});
+                    q.push_back(u);
+                }
+            }
+        }
+
+        if (succ_offsets[0] != 0) return nullptr;
+        const int32_t total_e = succ_offsets[n];
+        if (total_e < 0 || (total_e > 0 && !succ_nodes)) return nullptr;
+        h->succ.resize(sn);
+        h->pred.resize(sn);
+        for (int32_t u = 0; u < n; ++u) {
+            const int32_t lo = succ_offsets[u];
+            const int32_t hi = succ_offsets[u + 1];
+            if (lo < 0 || hi < lo) return nullptr;
+            auto& su = h->succ[static_cast<size_t>(u)];
+            su.reserve(static_cast<size_t>(hi - lo));
+            for (int32_t ei = lo; ei < hi; ++ei) {
+                const int32_t v = succ_nodes[ei];
+                if (v < 0 || v >= n || v == u) return nullptr;
+                const int32_t w = succ_weights ? succ_weights[ei] : 0;
+                if (w < 0) return nullptr;
+                const uint8_t fx = (succ_fixed && succ_fixed[ei] != 0) ? 1u : 0u;
+                su.push_back({v, w, fx});
+                h->pred[static_cast<size_t>(v)].push_back({u, w, fx});
+            }
+        }
+
+        h->order.resize(sn);
+        h->index.assign(sn, -1);
+        if (order) {
+            for (int32_t i = 0; i < n; ++i) {
+                const int32_t u = order[i];
+                if (u < 0 || u >= n || h->index[static_cast<size_t>(u)] >= 0) return nullptr;
+                h->order[static_cast<size_t>(i)] = u;
+                h->index[static_cast<size_t>(u)] = i;
+            }
+            for (int32_t u = 0; u < n; ++u) {
+                const int32_t iu = h->index[static_cast<size_t>(u)];
+                for (const auto& se : h->succ[static_cast<size_t>(u)]) {
+                    if (iu >= h->index[static_cast<size_t>(se.node)]) return nullptr;
+                }
+            }
+        } else {
+            if (!h->compute_full_topo(h->order)) return nullptr;
+            for (int32_t i = 0; i < n; ++i) {
+                h->index[static_cast<size_t>(h->order[static_cast<size_t>(i)])] = i;
+            }
+        }
+
+        h->service.resize(sn);
+        h->dispatch.resize(sn);
+        h->notify.resize(sn);
+        for (int32_t u = 0; u < n; ++u) {
+            const size_t su = static_cast<size_t>(u);
+            if (!std::isfinite(service_us[u]) || service_us[u] < 0.0 ||
+                !std::isfinite(dispatch_us[u]) || dispatch_us[u] < 0.0 ||
+                !std::isfinite(notify_us[u]) || notify_us[u] < 0.0) return nullptr;
+            h->service[su] = service_us[u];
+            h->dispatch[su] = dispatch_us[u];
+            h->notify[su] = notify_us[u];
+        }
+
+        h->first_nodes.reserve(static_cast<size_t>(num_first));
+        for (int32_t i = 0; i < num_first; ++i) {
+            if (first_nodes[i] < 0 || first_nodes[i] >= n) return nullptr;
+            h->first_nodes.push_back(first_nodes[i]);
+        }
+        h->last_nodes.reserve(static_cast<size_t>(num_last));
+        for (int32_t i = 0; i < num_last; ++i) {
+            if (last_nodes[i] < 0 || last_nodes[i] >= n) return nullptr;
+            h->last_nodes.push_back(last_nodes[i]);
+        }
+
+        h->seen_mark.assign(sn, 0u);
+        h->rem_mark.assign(sn, 0u);
+        h->src_mark.assign(sn, 0u);
+        h->first_mark.assign(sl, 0u);
+        h->first_pos.assign(sl, 0);
+
+        h->groups.resize(static_cast<size_t>(num_groups));
+        h->touch.resize(sn);
+        h->grp_mark.assign(static_cast<size_t>(num_groups), 0u);
+        if (num_groups > 0) {
+            if (group_prod_offsets[0] != 0 || group_pair_offsets[0] != 0) return nullptr;
+            const int32_t tot_p = group_prod_offsets[num_groups];
+            const int32_t tot_jp = group_pair_offsets[num_groups];
+            if (tot_p < 0 || (tot_p > 0 && !group_prods)) return nullptr;
+            if (tot_jp < 0 || (tot_jp > 0 && (!group_pair_joins || !group_pair_targets))) return nullptr;
+            for (int32_t g = 0; g < num_groups; ++g) {
+                auto& grp = h->groups[static_cast<size_t>(g)];
+                const int32_t plo = group_prod_offsets[g];
+                const int32_t phi = group_prod_offsets[g + 1];
+                const int32_t jlo = group_pair_offsets[g];
+                const int32_t jhi = group_pair_offsets[g + 1];
+                if (plo < 0 || phi < plo || jlo < 0 || jhi < jlo) return nullptr;
+                const uint32_t tgen = R2IncL0Handle::next_gen(h->seen_mark, h->seen_gen);
+                const uint32_t ugen = R2IncL0Handle::next_gen(h->rem_mark, h->rem_gen);
+                grp.prods.reserve(static_cast<size_t>(phi - plo));
+                for (int32_t i = plo; i < phi; ++i) {
+                    const int32_t u = group_prods[i];
+                    if (u < 0 || u >= n) return nullptr;
+                    grp.prods.push_back(u);
+                    if (h->seen_mark[static_cast<size_t>(u)] != tgen) {
+                        h->seen_mark[static_cast<size_t>(u)] = tgen;
+                        h->touch[static_cast<size_t>(u)].push_back(g);
+                    }
+                }
+                grp.pairs.reserve(static_cast<size_t>(jhi - jlo));
+                for (int32_t i = jlo; i < jhi; ++i) {
+                    const int32_t j = group_pair_joins[i];
+                    const int32_t v = group_pair_targets[i];
+                    if (j < 0 || j >= n || v < 0 || v >= n) return nullptr;
+                    grp.pairs.emplace_back(j, v);
+                    if (h->rem_mark[static_cast<size_t>(v)] != ugen) {
+                        h->rem_mark[static_cast<size_t>(v)] = ugen;
+                        grp.unique_targets.push_back(v);
+                    }
+                    if (h->seen_mark[static_cast<size_t>(v)] != tgen) {
+                        h->seen_mark[static_cast<size_t>(v)] = tgen;
+                        h->touch[static_cast<size_t>(v)].push_back(g);
+                    }
+                }
+            }
+        }
+
+        h->start.assign(sn, 0.0);
+        h->end.assign(sn, 0.0);
+        h->finish.assign(sn, 0.0);
+        h->tail.assign(sn, 0.0);
+        h->parent.assign(sn, -1);
+
+        R2IncL0Result init_res{};
+        if (h->do_eval_full(false, &init_res) != R2IncL0Handle::STATUS_OK) return nullptr;
+        return h.release();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+extern "C" void r2_inc_l0_destroy(R2IncL0Handle* h) noexcept {
+    delete h;
+}
+
+extern "C" R2IncL0Handle* r2_inc_l0_clone(const R2IncL0Handle* h) noexcept {
+    if (!h) return nullptr;
+    try {
+        return new R2IncL0Handle(*h);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_eval_full(R2IncL0Handle* h, int32_t rebuild_topo,
+                                       R2IncL0Result* out) noexcept {
+    if (!h) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        return h->do_eval_full(rebuild_topo != 0, out);
+    } catch (...) {
+        if (out) out->status = R2IncL0Handle::STATUS_ERR_INTERNAL;
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_eval_delta(R2IncL0Handle* h, int32_t op,
+                                        int32_t arg0, int32_t arg1, int32_t arg2,
+                                        double value, R2IncL0Result* out) noexcept {
+    if (!h) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        if (op == R2IncL0Handle::OP_SWAP) {
+            return h->do_swap(arg0, arg1, out);
+        }
+        if (op == R2IncL0Handle::OP_MOVE) {
+            return h->do_move(arg0, arg1, arg2, out);
+        }
+        if (op == R2IncL0Handle::OP_SET_DURATION) {
+            return h->do_set_duration(arg0, arg1, value, out);
+        }
+        h->fill_result(out, R2IncL0Handle::STATUS_ERR_ARG, 0, 0, 0);
+        return R2IncL0Handle::STATUS_ERR_ARG;
+    } catch (...) {
+        if (out) out->status = R2IncL0Handle::STATUS_ERR_INTERNAL;
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_eval_batch(R2IncL0Handle* h, int32_t count,
+                                        const R2IncL0Delta* deltas, int32_t commit_mode,
+                                        R2IncL0Result* out) noexcept {
+    if (!h || count < 0 || (commit_mode != 0 && commit_mode != 1)) {
+        return R2IncL0Handle::STATUS_ERR_ARG;
+    }
+    if (count > 0 && (!deltas || !out)) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        for (int32_t i = 0; i < count; ++i) {
+            const auto& d = deltas[i];
+            if (commit_mode == 1) {
+                r2_inc_l0_eval_delta(h, d.op, d.arg0, d.arg1, d.arg2, d.value, &out[i]);
+            } else {
+                // Speculative probe: evaluate from current base state, then undo if committed.
+                double saved_val = 0.0;
+                if (d.op == R2IncL0Handle::OP_SET_DURATION && d.arg0 >= 0 && d.arg0 < h->n) {
+                    const size_t sn = static_cast<size_t>(d.arg0);
+                    if (d.arg1 == R2IncL0Handle::FIELD_SERVICE) saved_val = h->service[sn];
+                    else if (d.arg1 == R2IncL0Handle::FIELD_DISPATCH) saved_val = h->dispatch[sn];
+                    else if (d.arg1 == R2IncL0Handle::FIELD_NOTIFY) saved_val = h->notify[sn];
+                }
+                h->probe_saved_order.clear();
+                h->save_probe_order = true;
+                const int32_t rc = r2_inc_l0_eval_delta(
+                    h, d.op, d.arg0, d.arg1, d.arg2, d.value, &out[i]);
+                h->save_probe_order = false;
+                if (rc == R2IncL0Handle::STATUS_OK) {
+                    R2IncL0Result undo_res{};
+                    if (d.op == R2IncL0Handle::OP_SWAP) {
+                        h->do_swap(d.arg0, d.arg1, &undo_res);
+                    } else if (d.op == R2IncL0Handle::OP_MOVE && d.arg1 != d.arg2) {
+                        h->do_move(d.arg0, d.arg2, d.arg1, &undo_res);
+                    } else if (d.op == R2IncL0Handle::OP_SET_DURATION) {
+                        h->do_set_duration(d.arg0, d.arg1, saved_val, &undo_res);
+                    }
+                    if (!h->probe_saved_order.empty()) {
+                        const int32_t lo = h->probe_order_lo;
+                        for (size_t k = 0; k < h->probe_saved_order.size(); ++k) {
+                            const int32_t v = h->probe_saved_order[k];
+                            h->order[static_cast<size_t>(lo) + k] = v;
+                            h->index[static_cast<size_t>(v)] = lo + static_cast<int32_t>(k);
+                        }
+                        h->probe_saved_order.clear();
+                    }
+                }
+            }
+        }
+        return R2IncL0Handle::STATUS_OK;
+    } catch (...) {
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_get_times(const R2IncL0Handle* h,
+                                       double* start_out,
+                                       double* end_out,
+                                       double* finish_out,
+                                       double* tail_out,
+                                       int32_t* parent_out) noexcept {
+    if (!h) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        if (start_out) std::copy(h->start.begin(), h->start.end(), start_out);
+        if (end_out) std::copy(h->end.begin(), h->end.end(), end_out);
+        if (finish_out) std::copy(h->finish.begin(), h->finish.end(), finish_out);
+        if (tail_out) std::copy(h->tail.begin(), h->tail.end(), tail_out);
+        if (parent_out) std::copy(h->parent.begin(), h->parent.end(), parent_out);
+        return R2IncL0Handle::STATUS_OK;
+    } catch (...) {
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_get_slacks(const R2IncL0Handle* h,
+                                        double* latest_start_out,
+                                        double* slack_out) noexcept {
+    if (!h) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        const double max_finish = h->compute_makespan_us();
+        for (int32_t u = 0; u < h->n; ++u) {
+            const size_t su = static_cast<size_t>(u);
+            const double ls = max_finish - h->tail[su];
+            if (latest_start_out) latest_start_out[su] = ls;
+            if (slack_out) slack_out[su] = ls - h->start[su];
+        }
+        return R2IncL0Handle::STATUS_OK;
+    } catch (...) {
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_get_queues(const R2IncL0Handle* h,
+                                        int32_t* lane_offsets_out,
+                                        int32_t* lane_nodes_out) noexcept {
+    if (!h) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        int32_t cursor = 0;
+        if (lane_offsets_out) lane_offsets_out[0] = 0;
+        for (int32_t l = 0; l < h->num_lanes; ++l) {
+            const auto& q = h->queues[static_cast<size_t>(l)];
+            if (lane_nodes_out) {
+                std::copy(q.begin(), q.end(), lane_nodes_out + cursor);
+            }
+            cursor += static_cast<int32_t>(q.size());
+            if (lane_offsets_out) lane_offsets_out[l + 1] = cursor;
+        }
+        return R2IncL0Handle::STATUS_OK;
+    } catch (...) {
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
+
+extern "C" int32_t r2_inc_l0_get_order(const R2IncL0Handle* h, int32_t* order_out) noexcept {
+    if (!h || !order_out) return R2IncL0Handle::STATUS_ERR_ARG;
+    try {
+        std::copy(h->order.begin(), h->order.end(), order_out);
+        return R2IncL0Handle::STATUS_OK;
+    } catch (...) {
+        return R2IncL0Handle::STATUS_ERR_INTERNAL;
+    }
+}
