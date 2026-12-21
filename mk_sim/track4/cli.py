@@ -75,6 +75,10 @@ def run(command, output=OUT, budget_s=240, seed=42, mode="both"):
             counterfactual.run(ctx,w)
     manifest = reporting.manifest(ctx,table,cert,paired,robust,audits,nominee)
     Writer(output).write("MANIFEST.json",manifest)
+    import os
+    if os.getenv("MK_SIM_ADVISE") == "1":
+        from mk_sim.cli import legacy_advice
+        legacy_advice("track4", {"edit_count": table[nominee].get("changed_positions", 0)}, manifest)
     return 0 if all(manifest["gates"].values()) else 2
 
 

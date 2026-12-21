@@ -156,6 +156,9 @@ def main(argv=None):
         tmp.replace(path)
         require(path.read_bytes()==data,"readback mismatch")
     print(f"Static EP16 complete in {perf_counter()-start:.2f}s, stock {base:.3f} us")
+    import os
+    if os.getenv("MK_SIM_ADVISE") == "1":
+        from mk_sim.cli import legacy_advice
+        legacy_advice("ep16", {"is_cross_node": True}, plans)
     for label,plan in plans.items():
         print(label,plan["label"],plan["pk_ms"],plan["sha256"])
-
