@@ -194,6 +194,7 @@ class EvaluationRecord:
     stage: str = "eval"
     rw_swaps: int = 0
     extra: Tuple[Tuple[str, Any], ...] = ()
+    evidence_tier: str = "PHYSICAL_L1"
 
 
 @dataclass(frozen=True)
@@ -717,12 +718,10 @@ class FastAnalyticScreener:
         for jc in candidates:
             o = jc.outer
             c, t, s = base_triple(o, jc.inner)
-            # Closed-form analytic scaling for quantization, StridedCarrier zero-copy,
-            # comm chunking, and verified layout_rewrites scissor gains.
+            # Unverified fast-screen prior: never apply a label-only StridedCarrier discount
+            # (disproved by N2 M>=8 silicon); gains must come from explicit physical rewrites / Layer 1.5.
             q_scale = _quant_byte_scale(o.quant_mode)
             t_adj = t * q_scale
-            if o.layout == "StridedCarrier":
-                t_adj *= 0.94
             if o.rewrite_gain_us > 0.0:
                 t_adj = max(0.0, t_adj - o.rewrite_gain_us)
             s_adj = s + 0.35 * math.log2(o.comm_chunk)
@@ -914,14 +913,25 @@ def _default_catalog_evaluator(
 
         result = ir.l1()
         base_us = critical_us(result)
-        # Apply deterministic physical adjustments for quant/StridedCarrier/comm_chunk/rewrite_gain
+        # P0 physical-graph rule: never fabricate label-based speedups (no hardcoded
+        # `StridedCarrier * 0.96` or linear quant latency discount). Any analytic adjustment
+        # that has not been physically recomputed via Layer 1.5 / MicroKernelReceipt is
+        # explicitly tagged `UNVERIFIED_HEURISTIC`.
         q_scale = _quant_byte_scale(outer.quant_mode)
-        adj_us = base_us * (0.55 + 0.45 * q_scale)
+        adj_us = base_us
+        heuristic_reasons: List[str] = []
         if outer.layout == "StridedCarrier":
-            adj_us *= 0.96
+            heuristic_reasons.append("strided_carrier_requires_layer15_recompute")
+        if outer.quant_mode != "bf16":
+            heuristic_reasons.append(f"quant_mode_requires_layer15_recompute:{outer.quant_mode}")
         if outer.rewrite_gain_us > 0.0:
             adj_us = max(1.0, adj_us - outer.rewrite_gain_us)
-        adj_us += 0.35 * math.log2(outer.comm_chunk)
+            heuristic_reasons.append("analytic_rewrite_gain_us")
+        if outer.comm_chunk > 1:
+            adj_us += 0.35 * math.log2(outer.comm_chunk)
+            heuristic_reasons.append("analytic_comm_chunk_penalty")
+
+        evidence_tier = "UNVERIFIED_HEURISTIC" if heuristic_reasons else "PHYSICAL_L1"
 
         traffic = sum(k.read_bytes + k.write_bytes for k in ir.descriptors)
         traffic = max(0, int(traffic * q_scale) - outer.eliminated_gm_bytes)
@@ -942,6 +952,11 @@ def _default_catalog_evaluator(
             peak_ub=peak_ub,
             peak_l1=peak_l1,
             rw_swaps=rw_swaps,
+            extra=(
+                ("evidence_tier", evidence_tier),
+                ("heuristic_reasons", tuple(heuristic_reasons)),
+            ),
+            evidence_tier=evidence_tier,
         )
 
     return _eval
@@ -1290,6 +1305,7 @@ class JointSearchV2:
             )
 
         roi_records: List[ReoptROIRecord] = []
+        candidate_tiers = {}
         if base_raw_rec is not None and base_reopt_rec is not None:
             for cand_outer in audit_outers:
                 if eval_calls >= cfg.eval_budget:
@@ -1316,6 +1332,7 @@ class JointSearchV2:
                 reopt_gain = base_reopt_rec.us - cand_reopt.us
                 pseudo_flagged = (raw_gain > 1e-9) and (reopt_gain <= 1e-9)
                 pseudo_us = max(0.0, raw_gain - reopt_gain)
+                candidate_tiers[cand_outer.canonical_key()] = cand_reopt.evidence_tier
                 roi_records.append(
                     ReoptROIRecord(
                         candidate=cand_outer,
@@ -1341,6 +1358,7 @@ class JointSearchV2:
         if roi_records and roi_records[0].roi_reopt_us > 0.0:
             best_roi = roi_records[0]
             winner_outer = best_roi.candidate
+            winner_tier = candidate_tiers[best_roi.candidate.canonical_key()]
             winner_inner = best_roi.candidate_inner_reopt
             winner_us = best_roi.candidate_reopt_us
             winner_reopt_gain_us = best_roi.reopt_gain_us
@@ -1348,6 +1366,7 @@ class JointSearchV2:
             promoted = True
         elif base_reopt_rec is not None:
             winner_outer = base_reopt_rec.outer
+            winner_tier = base_reopt_rec.evidence_tier
             winner_inner = base_reopt_rec.inner
             winner_us = base_reopt_rec.us
             winner_reopt_gain_us = 0.0
@@ -1356,6 +1375,7 @@ class JointSearchV2:
         else:
             best_any = min(records, key=lambda r: r.us)
             winner_outer = best_any.outer
+            winner_tier = best_any.evidence_tier
             winner_inner = best_any.inner
             winner_us = best_any.us
             winner_reopt_gain_us = 0.0
@@ -1389,7 +1409,8 @@ class JointSearchV2:
                 "inner_reopt": asdict(base_reopt_rec.inner) if base_reopt_rec else None,
             },
             "winner": {
-                "promoted": promoted,
+                "promoted": promoted and winner_tier == "PHYSICAL_L1",
+                "evidence_tier": winner_tier,
                 "outer": asdict(winner_outer),
                 "inner": asdict(winner_inner),
                 "us": round(winner_us, 6),
@@ -1408,6 +1429,7 @@ class JointSearchV2:
                     "peak_ub": r.peak_ub,
                     "peak_l1": r.peak_l1,
                     "stage": r.stage,
+                    "evidence_tier": r.evidence_tier,
                     "outer": asdict(r.outer),
                     "inner": asdict(r.inner),
                 }

@@ -465,7 +465,27 @@ class TestRoute2JointSearchV2(unittest.TestCase):
             screener=_screen,
             evaluator=_eval,
         )
+
+        def heuristic(*args):
+            return replace(_eval(*args), evidence_tier="UNVERIFIED_HEURISTIC")
+
+        prior = run_joint_search_v2(
+            eval_budget=40,
+            screen_pool_size=len(pool_b),
+            inner_reopt_budget=6,
+            baseline_outer=baseline_outer,
+            baseline_inner=bad_default_inner,
+            candidate_pool=pool_b,
+            extra_outer_candidates=[pseudo_outer, true_outer],
+            screener=_screen,
+            evaluator=heuristic,
+        )
+        self.assertEqual(prior["winner"]["evidence_tier"], "UNVERIFIED_HEURISTIC")
+        self.assertFalse(prior["winner"]["promoted"])
+        self.assertTrue(all(r["evidence_tier"] == "UNVERIFIED_HEURISTIC" for r in prior["pareto"]))
         self.assertTrue(res_true["winner"]["promoted"])
+        self.assertEqual(res_true["winner"]["evidence_tier"], "PHYSICAL_L1")
+        self.assertTrue(all("evidence_tier" in row for row in res_true["pareto"]))
         self.assertEqual(res_true["winner"]["outer"]["tag"], "true_gain_op")
         self.assertAlmostEqual(res_true["winner"]["reopt_gain_us"], 12.0)
         self.assertAlmostEqual(res_true["winner"]["roi_reopt_us"], 12.0)
@@ -555,6 +575,50 @@ class TestRoute2JointSearchV2(unittest.TestCase):
             self.assertTrue(hasattr(js, v2_sym), f"missing V2 export on joint_search: {v2_sym}")
             self.assertTrue(hasattr(route2, v2_sym), f"missing V2 export on route2: {v2_sym}")
 
+
+class EvidenceTest(unittest.TestCase):
+    def test_8_joint_search_v2_no_fake_strided_discount_and_heuristic_tag(self) -> None:
+        """P0 fix: joint_search_v2 removes `* 0.96` StridedCarrier discount & tags UNVERIFIED_HEURISTIC."""
+        from mk_sim.route2.joint_search_v2 import (
+            InnerScheduleConfig,
+            OuterCandidate,
+            _default_catalog_evaluator,
+        )
+        from mk_sim.route2.unified_ir import (
+            Catalog,
+            Dimensions,
+            HardwareCapabilityManifest,
+            NumericalContract,
+        )
+        hw = HardwareCapabilityManifest()
+        contract = NumericalContract(
+            "float32",
+            ("BF16 projection", "BF16 residual"),
+            ("attention add", "FFN add"),
+        )
+        catalog = Catalog(hw, contract, legacy_geometry=False)
+        d = Dimensions(3584, 18944, 28, 4, 128, 152064, 1, 128)
+        ev = _default_catalog_evaluator(d, catalog)
+        inner = InnerScheduleConfig(queue="latency", placement=0, cap=16)
+
+        rec_panel = ev(OuterCandidate(layout="PanelNZ", quant_mode="bf16", comm_chunk=1), inner, 100.0)
+        rec_strided = ev(OuterCandidate(layout="StridedCarrier", quant_mode="bf16", comm_chunk=1), inner, 100.0)
+        rec_fp8 = ev(OuterCandidate(layout="PanelNZ", quant_mode="fp8_e4m3", comm_chunk=1), inner, 100.0)
+
+        self.assertIsNotNone(rec_panel)
+        self.assertIsNotNone(rec_strided)
+        self.assertIsNotNone(rec_fp8)
+        assert rec_panel is not None and rec_strided is not None and rec_fp8 is not None
+
+        # ZERO fake `* 0.96` speedup for StridedCarrier and ZERO fake linear quant speedup!
+        self.assertAlmostEqual(rec_strided.us, rec_panel.us, places=6)
+        self.assertAlmostEqual(rec_fp8.us, rec_panel.us, places=6)
+
+        # Evidence tier tagging
+        self.assertEqual(rec_panel.evidence_tier, "PHYSICAL_L1")
+        self.assertEqual(rec_strided.evidence_tier, "UNVERIFIED_HEURISTIC")
+        self.assertEqual(rec_fp8.evidence_tier, "UNVERIFIED_HEURISTIC")
+        self.assertEqual(dict(rec_strided.extra)["evidence_tier"], "UNVERIFIED_HEURISTIC")
 
 if __name__ == "__main__":
     unittest.main()
