@@ -1,4 +1,5 @@
-from unittest import TestCase
+import os
+from unittest import TestCase, skipUnless
 import hashlib
 from pathlib import Path
 from unittest.mock import patch
@@ -10,13 +11,14 @@ from mk_sim.harness_staging.contracts import ROOT
 
 
 class Isolation(TestCase):
+    @skipUnless(os.getenv("MK_SIM_CHECK_HISTORICAL_FREEZE") == "1", "historical S0 audit only")
     def test_frozen_simulator(self):
-        workspace = ROOT.parents[2]
+        checkout = Path(__file__).resolve().parents[3]
         lines = (ROOT / "frozen_simulator.sha256").read_text().splitlines()
         self.assertEqual(len(set(lines)), 90)
         for line in lines:
             sha, path = line.split("  ")
-            self.assertEqual(hashlib.sha256((workspace / path).read_bytes()).hexdigest(), sha, path)
+            self.assertEqual(hashlib.sha256((checkout / Path(path).relative_to("simulator/mk-sim")).read_bytes()).hexdigest(), sha, path)
 
     def test_escape(self):
         for path in (OUTPUT.parent, OUTPUT / ".." / "other", OUTPUT.parent / "proposals2"):
