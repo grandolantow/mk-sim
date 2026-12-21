@@ -17,3 +17,9 @@ __pycache__/
 Thumbs.db
 .vscode/
 *.tmp
+outputs/
+*.ticks
+*.plan
+tmp*
+proposals/
+*.csv.gz
